@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    全プロジェクト（YMM4PuppetKai・PuppetKai.Core・テスト）で共通の .NET の版。Directory.Build.props が読み込む。
+    YMM4 本体が使う .NET の版に合わせる（YMM4 v4.58.0.0 から .NET 11。v1.2.0 で 10.0 から変えた）。
+    YMM4 がさらに新しい .NET に移ったら、ここを書き換えるだけでよい。
+    試しに別の版でビルドするときは -p:PuppetKaiDotNetVersion=10.0 のように指定できる（コマンドラインの指定が優先される）。
+    注意: 11.0 でビルドした DLL は、.NET 10 の YMM4（v4.57.0.1 以前）では動かない。
+  -->
+  <PropertyGroup>
+    <PuppetKaiDotNetVersion Condition="'$(PuppetKaiDotNetVersion)' == ''">11.0</PuppetKaiDotNetVersion>
+  </PropertyGroup>
+</Project>

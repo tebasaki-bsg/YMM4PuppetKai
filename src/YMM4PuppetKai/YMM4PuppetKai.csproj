@@ -1,19 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net$(PuppetKaiDotNetVersion)-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
     <UseWPF>false</UseWPF>
     <AssemblyName>YMM4PuppetKai</AssemblyName>
     <RootNamespace>YMM4PuppetKai</RootNamespace>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <Authors>Tebasaki</Authors>
     <Copyright>Copyright (c) 2026 Tebasaki</Copyright>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildProjectDirectory)=YMM4PuppetKai</PathMap>
     <NoWarn>$(NoWarn);CA1416;CS8618</NoWarn>
-    <YMM4DirPath Condition="'$(YMM4DirPath)' == ''">/home/claude/ymm4ref/</YMM4DirPath>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../PuppetKai.Core/*.cs" Link="Core/%(Filename)%(Extension)" />
@@ -35,6 +34,10 @@
     <Reference Include="$(YMM4DirPath)WindowsBase.dll"><Private>false</Private></Reference>
     <Reference Include="$(YMM4DirPath)System.Xaml.dll"><Private>false</Private></Reference>
   </ItemGroup>
+  <!-- YMM4 のフォルダは -p:YMM4DirPath=… で渡す（末尾の \ か / を忘れずに）。v1.2.0 で作業環境のパスの既定値を外した -->
+  <Target Name="CheckYMM4DirPath" BeforeTargets="ResolveAssemblyReferences" Condition="'$(YMM4DirPath)' == ''">
+    <Error Text="YMM4 のフォルダを -p:YMM4DirPath=&quot;C:\YMM4\&quot; のように指定してください。" />
+  </Target>
   <!-- 参照パックの WindowsBase（型転送用）は YMM4 の WindowsBase とぶつかるので外す -->
   <Target Name="RemoveRefPackWindowsBase" AfterTargets="ResolveTargetingPackAssets">
     <ItemGroup>

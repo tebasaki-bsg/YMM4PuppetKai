@@ -32,6 +32,8 @@ YMM4 に内蔵の「パペット変形」を作り直し、「切れ込み」の
 1. [Releases](https://github.com/tebasaki-bsg/YMM4PuppetKai/releases) から `YMM4PuppetKai.ymme` をダウンロードする。
 2. YMM4 を終了してから、`YMM4PuppetKai.ymme` をダブルクリックし、表示される画面に従ってインストールする。
 
+v1.2.0 からは YMM4 v4.58.0.0 以降（.NET 11）が必要です。v4.57.0.1 以前の YMM4 では、[Releases](https://github.com/tebasaki-bsg/YMM4PuppetKai/releases) の v1.1.1 を使ってください。
+
 ## 使用方法
 
 1. YMM4 を起動し、アイテムに映像エフェクト「改パペット変形」（「加工」の中）を追加する。追加したときは、ピンはありません。
@@ -94,8 +96,10 @@ YMM4 に内蔵の「パペット変形」を作り直し、「切れ込み」の
 ## 注意点
 
 OS：Windows 10 / 11（64bit）
-ゆっくりMovieMaker4：v4.57.0.1（Lite）
+ゆっくりMovieMaker4：v4.58.0.0（Lite）
 にて動作確認をしています。
+
+YMM4 v4.58.0.0 以降が必要です（v4.57.0.1 以前では動きません。その場合は v1.1.1 を使ってください）。
 
 ### 本プラグインが作るファイル
 
@@ -125,6 +129,9 @@ X：[@TebaTech_bsg](https://x.com/TebaTech_bsg)
 報告していただくときは、YMM4 のログ（`YMM4のフォルダ\user\log`）のうち「パペット変形改：」で始まる行と、再現する手順を添えていただけると助かります。
 
 ## アップデート内容
+
+v1.2.0  
+YMM4 v4.58.0.0 の .NET 11 への移行に合わせ、.NET 11 向けにビルドした。機能は v1.1.1 と同じ。YMM4 v4.58.0.0 以降が必要（v4.57.0.1 以前では v1.1.1 を使う）
 
 v1.1.1  
 編集キャンバスで、選んでいない重なりの領域も薄く塗って表示するようにした（選んだ点の領域は、その 2 倍の濃さで塗ります）
@@ -159,6 +166,7 @@ v0.1.0
 ### フォルダ構成
 
 ```
+build/Common.props       全プロジェクト共通の .NET の版（YMM4 が使う .NET の版に合わせる）
 src/PuppetKai.Core/      YMM4に依存しない計算部分（輪郭・網目・切れ込み・MLS・ARAP・ボーン）
 src/YMM4PuppetKai/       プラグイン本体（PuppetKai.Core のソースも取り込んで1つのDLLにする）
   Shaders/               頂点シェーダー・ピクセルシェーダー（HLSL。実行時に YMM4 同梱の D3DCompiler でコンパイル）
@@ -180,10 +188,12 @@ docs/                    仕様書
    dotnet build src/YMM4PuppetKai/YMM4PuppetKai.csproj -c Release -p:YMM4DirPath="C:\YMM4\"
    ```
 
-2. `src/YMM4PuppetKai/bin/Release/net10.0-windows/YMM4PuppetKai.dll` ができます。
+2. `src/YMM4PuppetKai/bin/Release/net11.0-windows/YMM4PuppetKai.dll` ができます。
 
-`Directory.Build.props` は全プロジェクト共通の設定（言語の版・Nullable・unsafe）で、各自の設定は入っていません。
-画面は XAML ファイルを使わずコードで作っており、WPF の DLL は YMM4 のフォルダから直接参照しています。そのため Windows 以外（Linux など）でも配布用の DLL を作れます（必要なのは .NET 10 SDK だけです）。
+`Directory.Build.props` は全プロジェクト共通の設定（言語の版・Nullable・unsafe と、`build/Common.props` の読み込み）で、各自の設定は入っていません。
+画面は XAML ファイルを使わずコードで作っており、WPF の DLL は YMM4 のフォルダから直接参照しています。そのため Windows 以外（Linux など）でも配布用の DLL を作れます（必要なのは .NET 11 SDK だけです）。
+
+.NET の版は `build/Common.props` の `PuppetKaiDotNetVersion`（今は 11.0）の1か所で決めています。.NET 10 の YMM4（v4.57.0.1 以前）向けにビルドするときは、ここを 10.0 にするか、`-p:PuppetKaiDotNetVersion=10.0` を付けてください（参照する YMM4 のフォルダも、その版の YMM4 にします）。
 
 ### テスト
 
