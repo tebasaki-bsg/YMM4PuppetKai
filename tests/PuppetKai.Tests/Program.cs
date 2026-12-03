@@ -34,6 +34,8 @@ static class Program
         TestPentagonSamples();
         TestDetailedOutline();
         TestSpeckField();
+        TestOverlapRegions();
+        TestRegionDrawer();
         if (args.Contains("--bench")) Bench(args);
         if (args.Contains("--tol")) { TolBench(); return 0; }
         Console.WriteLine($"\n{passed} passed, {failed} failed");
@@ -383,6 +385,84 @@ static class Program
             Check(Uncovered(r.Mesh, a, W, H) == 0, $"点 {count} 個：点も含めて網目の中（描かれる）", Uncovered(r.Mesh, a, W, H).ToString());
             Check(ms < 1000, $"点 {count} 個：網目から1回目の変形まで 1 秒未満", $"{ms:F0}ms");
         }
+    }
+
+    /// <summary>
+    /// v1.1.0：重なりの領域。領域の縁は網目の辺になる（またぐ三角形が無い）が、切り離さない。
+    /// 描く順番は「手前の度合い」の小さい順、同じなら後から作った領域が後（手前）、どの領域にも入らない三角形は 0。
+    /// </summary>
+    static void TestOverlapRegions()
+    {
+        var a = Rect(400, 300, 50, 50, 350, 250);
+        var o = AlphaOutline.Build(a, 400, 300);
+        var r0 = new[] { V(-60, -60), V(40, -60), V(40, 40), V(-60, 40) };          // 四角
+        var r1 = new[] { V(0, -20), V(100, 60), V(-20, 80) };                         // 三角（r0 と一部重なる）
+        List<CutSegment> Ring(Vector2[] r) => Enumerable.Range(0, r.Length).Select(i => new CutSegment(r[i], r[(i + 1) % r.Length])).ToList();
+        var guides = Ring(r0).Concat(Ring(r1)).ToList();
+        var m = MeshBuilder.Build(o, new List<CutSegment>(), guides)!;
+        int crossing = 0;
+        for (int t = 0; t < m.TriangleCount; t++)
+        {
+            var p = new[] { m.Rest[m.Triangles[3 * t]], m.Rest[m.Triangles[3 * t + 1]], m.Rest[m.Triangles[3 * t + 2]] };
+            foreach (var g in guides)
+                for (int k = 0; k < 3; k++) if (SegCross(p[k], p[(k + 1) % 3], g.Start, g.End)) crossing++;
+        }
+        Check(crossing == 0, "重なりの領域：縁をまたぐ三角形の辺が無い", crossing.ToString());
+        Check(m.ComponentCount == 1 && DuplicateCount(m, _ => true) == 0, "重なりの領域：切り離さない（頂点を複製しない）", $"部分 {m.ComponentCount}");
+        Check(m.TriangleCount <= MeshBuilder.MaxTriangles, "重なりの領域：三角形の上限", m.TriangleCount.ToString());
+
+        var masks = DrawOrder.RegionMasks(m, new[] { r0, r1 });
+        double Area(int bit)
+        {
+            double s = 0;
+            for (int t = 0; t < m.TriangleCount; t++)
+                if ((masks[t] & (1u << bit)) != 0)
+                {
+                    var p0 = m.Rest[m.Triangles[3 * t]]; var p1 = m.Rest[m.Triangles[3 * t + 1]]; var p2 = m.Rest[m.Triangles[3 * t + 2]];
+                    s += Math.Abs(Cross(p1 - p0, p2 - p0)) / 2;
+                }
+            return s;
+        }
+        double a0 = Area(0), a1 = Area(1);
+        Check(Math.Abs(a0 - 100 * 100) < 1, "重なりの領域：四角に入る三角形の面積が四角と同じ", $"{a0:F1}");
+        double tri = Math.Abs(Cross(r1[1] - r1[0], r1[2] - r1[0])) / 2;
+        Check(Math.Abs(a1 - tri) < 1, "重なりの領域：三角に入る三角形の面積が三角と同じ", $"{a1:F1} / {tri:F1}");
+
+        int Pos(int[] order, int t) => Array.IndexOf(order, t);
+        int inBoth = Enumerable.Range(0, m.TriangleCount).First(t => masks[t] == 3u);
+        int only0 = Enumerable.Range(0, m.TriangleCount).First(t => masks[t] == 1u);
+        int none = Enumerable.Range(0, m.TriangleCount).First(t => masks[t] == 0u);
+        var ord = DrawOrder.Order(masks, new[] { 10.0, 10.0 })!;
+        Check(Pos(ord, none) < Pos(ord, only0) && Pos(ord, only0) < Pos(ord, inBoth), "描く順番：同じ値なら後から作った領域が手前、領域の外は一番奥");
+        ord = DrawOrder.Order(masks, new[] { 20.0, 10.0 })!;
+        Check(Pos(ord, inBoth) > Pos(ord, none) && ord.Where(t => masks[t] == 2u).All(t => Pos(ord, t) < Pos(ord, only0)), "描く順番：値の大きい領域が手前（重なった所は大きいほう）");
+        ord = DrawOrder.Order(masks, new[] { -5.0, -5.0 })!;
+        Check(Pos(ord, inBoth) < Pos(ord, none), "描く順番：負の値の領域は、領域の外より奥");
+        Check(DrawOrder.Order(masks, new[] { double.NaN, double.NaN }) == null, "描く順番：無効な領域だけなら並べ替えない");
+
+        // 変形しても網目は1つ（動かさなければ変形しない）
+        var d = new PuppetDeformer();
+        d.SetAlpha(a, 400, 300);
+        var pts = new[] { V(-120, -80), V(120, -80), V(-120, 80), V(120, 80) };
+        var res = d.Deform(new List<CutSegment>(), guides, Controls(pts.Select(p => (p, p)).ToArray()), DeformMode.Rigid, 2, 0.02)!;
+        float mx = 0; for (int v = 0; v < res.Mesh.VertexCount; v++) mx = Math.Max(mx, Vector2.Distance(res.Deformed[v], res.Mesh.Rest[v]));
+        Check(mx < 0.05f, "重なりの領域があっても、ピンを動かさなければ変形しない", $"{mx:F4}px");
+    }
+
+    /// <summary>v1.1.0：領域を作るときのクリック（領域切り抜きと同じ決まり）。</summary>
+    static void TestRegionDrawer()
+    {
+        var d = new RegionDrawer(256);
+        d.Click(V(0, 0), 3); d.Click(V(100, 0), 3);
+        Check(d.Click(V(1, 1), 3) == RegionDrawer.Result.Ignored, "領域を作る：2 点では最初の点を押しても閉じない");
+        d.Click(V(100, 100), 3);
+        Check(d.Click(V(1, 1), 3) == RegionDrawer.Result.Closed && d.Closed!.Count == 3, "領域を作る：3 点から最初の点で閉じる");
+        var d2 = new RegionDrawer(256);
+        d2.Click(V(0, 0), 3); d2.Click(V(50, 0), 3); d2.Click(V(50, 50), 3); d2.Click(V(50, 50), 3);
+        Check(d2.DoubleClick() == RegionDrawer.Result.Closed && d2.Closed!.Count == 3, "領域を作る：ダブルクリックで閉じる（重なった点は除く）");
+        var d3 = new RegionDrawer(4);
+        d3.Click(V(0, 0), 3); d3.Click(V(50, 0), 3); d3.Click(V(50, 50), 3);
+        Check(d3.Click(V(0, 50), 3) == RegionDrawer.Result.Closed, "領域を作る：点の上限で自動で閉じる");
     }
 
     static void Dump(DeformResult r, string name)

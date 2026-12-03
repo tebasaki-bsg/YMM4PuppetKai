@@ -149,6 +149,23 @@ internal sealed class KaiProcessor : VideoEffectProcessorBase
             for (int k = 0; k + 1 < np2; k++)
                 cuts.Add(new CutSegment(new Vector2((float)pts[k].X, (float)pts[k].Y), new Vector2((float)pts[k + 1].X, (float)pts[k + 1].Y)));
         }
+        // 重なりの領域（v1.1.0）：縁を網目の辺にし（切り離さない）、手前の度合いで三角形を描く順番を決める
+        var regionPolys = new List<Vector2[]>();
+        var regionDepth = new List<double>();
+        var guides = new List<CutSegment>();
+        int regionCount = 0;
+        foreach (var r in item.Regions)
+        {
+            if (regionCount++ >= PuppetKaiEffect.RegionCapacity) break;
+            var pts = r.Points;
+            int n = Math.Min(pts.Count, KaiRegion.MaxPoints);
+            if (!r.IsEnabled || n < KaiRegion.MinPoints) continue;
+            var poly = new Vector2[n];
+            for (int k = 0; k < n; k++) poly[k] = new Vector2((float)pts[k].X, (float)pts[k].Y);
+            for (int k = 0; k < n; k++) guides.Add(new CutSegment(poly[k], poly[(k + 1) % n]));
+            regionPolys.Add(poly);
+            regionDepth.Add(r.Front.GetValue(frame, length, fps));
+        }
         var mode = item.Mode == KaiDeformMode.Smooth ? DeformMode.Smooth : DeformMode.Rigid;
         double stiffness = item.Stiffness.GetValue(frame, length, fps);
         long tValues = Now;
@@ -173,7 +190,7 @@ internal sealed class KaiProcessor : VideoEffectProcessorBase
 
         // 再生中だけ「プレビュー精度」、停止中と書き出しは「書き出し精度」（使い方は名前で見る）
         var precision = desc.Usage.ToString() == "Playing" ? item.PlaybackPrecision : item.RenderPrecision;
-        var result = deformer.Deform(cuts, controls, mode, stiffness, precision.ToTolerance());
+        var result = deformer.Deform(cuts, guides, controls, mode, stiffness, precision.ToTolerance());
         deformed = true;
         var dt = deformer.Timing;
         stage[KaiStats.Hash] = dt.Hash; stage[KaiStats.Outline] = dt.Outline; stage[KaiStats.Mesh] = dt.Mesh;
@@ -183,21 +200,50 @@ internal sealed class KaiProcessor : VideoEffectProcessorBase
             UploadIdentity(bounds);
             return;
         }
-        if (ReferenceEquals(result, uploaded)) return;
+        var order = TriangleOrder(result.Mesh, regionPolys, regionDepth);
+        if (ReferenceEquals(result, uploaded) && ReferenceEquals(order, uploadedOrder)) return;
         long tUp = Now;
-        Upload(result);
+        Upload(result, order);
         stage[KaiStats.Upload] = Now - tUp;
     }
 
-    void Upload(DeformResult r)
+    // 重なりの領域：三角形ごとの領域の印（網目か領域の形が変わったときだけ作り直す）と、描く順番（度合いが変わったときだけ並べ直す）
+    PuppetMesh? maskMesh;
+    string maskKey = "";
+    uint[]? masks;
+    double[] orderDepth = Array.Empty<double>();
+    int[]? order;
+    int[]? uploadedOrder;
+
+    int[]? TriangleOrder(PuppetMesh mesh, List<Vector2[]> polys, List<double> depth)
+    {
+        if (polys.Count == 0) { masks = null; maskMesh = null; maskKey = ""; order = null; orderDepth = Array.Empty<double>(); return null; }
+        var sb = new System.Text.StringBuilder();
+        foreach (var poly in polys) { foreach (var p in poly) sb.Append(p.X).Append(',').Append(p.Y).Append(';'); sb.Append('|'); }
+        string key = sb.ToString();
+        if (masks == null || !ReferenceEquals(maskMesh, mesh) || key != maskKey)
+        {
+            masks = DrawOrder.RegionMasks(mesh, polys);
+            maskMesh = mesh; maskKey = key;
+            orderDepth = Array.Empty<double>();
+        }
+        if (orderDepth.AsSpan().SequenceEqual(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(depth))) return order;
+        order = DrawOrder.Order(masks, depth);
+        orderDepth = depth.ToArray();
+        return order;
+    }
+
+    void Upload(DeformResult r, int[]? drawOrder)
     {
         var m = r.Mesh;
         int nt = Math.Min(m.TriangleCount, KaiMeshEffect.MaxTriangles);
         var bytes = new byte[nt * 3 * KaiMeshEffect.VertexStride];
         var f = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
-        for (int t = 0, o = 0; t < nt; t++)
+        // 後に描いた三角形が手前に出る（重なりの領域。指定が無ければ網目の順のまま）
+        for (int i = 0, o = 0; i < nt; i++)
             for (int k = 0; k < 3; k++)
             {
+                int t = drawOrder != null ? drawOrder[i] : i;
                 int v = m.Triangles[3 * t + k];
                 f[o++] = r.Deformed[v].X; f[o++] = r.Deformed[v].Y;
                 f[o++] = m.Rest[v].X; f[o++] = m.Rest[v].Y;
@@ -205,7 +251,7 @@ internal sealed class KaiProcessor : VideoEffectProcessorBase
         mesh!.VertexData = bytes;
         mesh.SetOutputBounds(r.Bounds.MinX, r.Bounds.MinY, r.Bounds.MaxX, r.Bounds.MaxY);
         mesh.VertexCount = nt * 3;
-        uploaded = r; uploadedIdentity = default;
+        uploaded = r; uploadedOrder = drawOrder; uploadedIdentity = default;
     }
 
     /// <summary>変形できないとき：入力をそのまま描く（2つの三角形）。</summary>
@@ -221,7 +267,7 @@ internal sealed class KaiProcessor : VideoEffectProcessorBase
         mesh!.VertexData = bytes;
         mesh.SetOutputBounds(l, tp, r, bt);
         mesh.VertexCount = 6;
-        uploaded = null; uploadedIdentity = b;
+        uploaded = null; uploadedOrder = null; uploadedIdentity = b;
     }
 
     /// <summary>入力を A8 の画像に描いて CPU へ読み戻す（α &gt; 0 を 255 にする）。</summary>

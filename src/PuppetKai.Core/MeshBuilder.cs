@@ -14,9 +14,17 @@ public static class MeshBuilder
     public const float MinSpacing = 8f;
 
     public static PuppetMesh? Build(AlphaOutline outline, IReadOnlyList<CutSegment> cuts, int maxTriangles = MaxTriangles)
+        => Build(outline, cuts, null, maxTriangles);
+
+    /// <summary>
+    /// guides：網目の辺にするが、切り離さない線（重なりの領域の縁。v1.1.0）。
+    /// 領域の縁に沿って三角形が分かれるので、三角形ごとに「どの領域に入っているか」がはっきり決まる。
+    /// </summary>
+    public static PuppetMesh? Build(AlphaOutline outline, IReadOnlyList<CutSegment> cuts, IReadOnlyList<CutSegment>? guides, int maxTriangles = MaxTriangles)
     {
         if (outline.IsEmpty) return null;
-        var usable = cuts.Where(c => Vector2.DistanceSquared(c.Start, c.End) > 0.01f).ToList();
+        var usableCuts = cuts.Where(c => Vector2.DistanceSquared(c.Start, c.End) > 0.01f).ToList();
+        var usable = new Constraints(usableCuts, (guides ?? Array.Empty<CutSegment>()).Where(c => Vector2.DistanceSquared(c.Start, c.End) > 0.01f).ToList());
         // 三角形が上限を超えるときは、まず輪郭のほうを粗くする（v1.0.1）。
         // 内側の間隔だけを広げると、縁だけ細かく内側が粗いいびつな網目になり、連立方程式の分解がとても重くなる
         // （輪郭の細かい 1400×1400 の画像で、間隔 40px・三角形 6,708 個・分解 11.9 秒になった）。
@@ -90,8 +98,15 @@ public static class MeshBuilder
         return t >= 0 && t <= 1 && u >= 0 && u <= 1;
     }
 
-    static PuppetMesh? BuildWithSpacing(AlphaOutline outline, List<CutSegment> cuts, float s)
+    /// <summary>網目の辺にする線：切れ込み（切り離す）と、ガイド（切り離さない）。</summary>
+    sealed record Constraints(List<CutSegment> Cuts, List<CutSegment> Guides)
     {
+        public List<CutSegment> All { get; } = Cuts.Concat(Guides).ToList();
+    }
+
+    static PuppetMesh? BuildWithSpacing(AlphaOutline outline, Constraints con, float s)
+    {
+        var cuts = con.All;
         // --- 必ず辺にする線（輪郭・切れ込み）を、区切りの位置で分ける ---
         var loopBreaks = outline.Loops.Select(l => Enumerable.Range(0, l.Length).Select(_ => new List<float> { 0f, 1f }).ToArray()).ToArray();
         var cutBreaks = cuts.Select(_ => new List<float> { 0f, 1f }).ToList();
@@ -225,8 +240,8 @@ public static class MeshBuilder
 
         var triArr = tris.ToArray();
         var vertList = verts;
-        SplitAlongCuts(vertList, triArr, cuts, outline, s);
-        return new PuppetMesh(vertList.ToArray(), triArr, s, cuts);
+        SplitAlongCuts(vertList, triArr, con.Cuts, outline, s);
+        return new PuppetMesh(vertList.ToArray(), triArr, s, con.Cuts);
     }
 
     /// <summary>

@@ -92,13 +92,17 @@ public sealed class PuppetDeformer
 
     /// <summary>tolerance：剛体（ARAP）の打ち切り（1回の繰り返しでの動きがこれより小さくなったら止める。px）。</summary>
     public DeformResult? Deform(IReadOnlyList<CutSegment> cuts, ControlSet controls, DeformMode mode, double rigidity, double tolerance)
+        => Deform(cuts, null, controls, mode, rigidity, tolerance);
+
+    /// <summary>guides：網目の辺にするが切り離さない線（重なりの領域の縁。v1.1.0）。</summary>
+    public DeformResult? Deform(IReadOnlyList<CutSegment> cuts, IReadOnlyList<CutSegment>? guides, ControlSet controls, DeformMode mode, double rigidity, double tolerance)
     {
         if (outline == null || outline.IsEmpty) return null;
-        string mk = MeshKey(cuts);
+        string mk = MeshKey(cuts) + "|" + (guides == null ? "" : MeshKey(guides));
         long t0 = Now;
         if (mesh == null || mk != meshKey)
         {
-            mesh = MeshBuilder.Build(outline, cuts);
+            mesh = MeshBuilder.Build(outline, cuts, guides);
             meshKey = mk; field = null; arap = null; resultKey = null;
             Timing.MeshRebuilt = true;
         }

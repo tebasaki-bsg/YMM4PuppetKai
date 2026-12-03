@@ -186,6 +186,63 @@ public sealed class KaiCut : Animatable
     protected override IEnumerable<IAnimatable> GetAnimatables() => points;
 }
 
+/// <summary>重なりの領域の点。値は固定値（v1.1.0）。</summary>
+public sealed class KaiRegionPoint : Animatable
+{
+    double x, y;
+
+    [Display(Name = "X", Order = 1)]
+    [TextBoxSlider("F1", "px", -500, 500)]
+    [Range(-100000, 100000)]
+    public double X { get => x; set => Set(ref x, Math.Clamp(value, -100000, 100000)); }
+
+    [Display(Name = "Y", Order = 2)]
+    [TextBoxSlider("F1", "px", -500, 500)]
+    [Range(-100000, 100000)]
+    public double Y { get => y; set => Set(ref y, Math.Clamp(value, -100000, 100000)); }
+
+    public static KaiRegionPoint Create(double x, double y) => new() { X = Math.Round(x, 1), Y = Math.Round(y, 1) };
+
+    protected override IEnumerable<IAnimatable> GetAnimatables() => Array.Empty<IAnimatable>();
+}
+
+/// <summary>
+/// 重なりの領域（v1.1.0）。点を順につないだ閉じた折れ線（3〜256 点）。変形で画像が重なったとき、
+/// 「手前の度合い」の大きい領域ほど手前に描く（指定のない部分は 0。同じ値なら後から作った領域が手前）。
+/// </summary>
+public sealed class KaiRegion : Animatable
+{
+    public const int MinPoints = 3;
+    public const int MaxPoints = 256;
+
+    bool isEnabled = true;
+    ImmutableList<KaiRegionPoint> points = ImmutableList<KaiRegionPoint>.Empty;
+
+    [Display(GroupName = "重なりの領域", Name = "有効", Description = "オフにすると、無いものとして扱います", Order = 0)]
+    [ToggleSlider]
+    public bool IsEnabled { get => isEnabled; set => Set(ref isEnabled, value); }
+
+    [Display(GroupName = "重なりの領域", Name = "手前の度合い", Description = "変形で重なったとき、大きいほど手前に出ます。領域の外は 0 です（同じ値なら後から作った領域が手前）", Order = 1)]
+    [AnimationSlider("F0", "", -100, 100)]
+    public Animation Front { get; } = new Animation(10, -100, 100);
+
+    /// <summary>点の一覧（編集キャンバスで編集する。値の欄には選んだ点だけを出す）。</summary>
+    public ImmutableList<KaiRegionPoint> Points { get => points; set => Set(ref points, value ?? ImmutableList<KaiRegionPoint>.Empty); }
+
+    public static KaiRegion Create(IEnumerable<(double X, double Y)> pts)
+    {
+        var b = ImmutableList.CreateBuilder<KaiRegionPoint>();
+        foreach (var (x, y) in pts) b.Add(KaiRegionPoint.Create(x, y));
+        return new KaiRegion { Points = b.ToImmutable() };
+    }
+
+    protected override IEnumerable<IAnimatable> GetAnimatables()
+    {
+        yield return Front;
+        foreach (var p in points) yield return p;
+    }
+}
+
 /// <summary>なめらか（MLS）のときだけ表示する。</summary>
 [AttributeUsage(AttributeTargets.Property)]
 internal sealed class SmoothOnlyVisibleAttribute : Attribute, ICustomVisibilityAttribute2

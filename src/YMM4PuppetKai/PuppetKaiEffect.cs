@@ -20,11 +20,13 @@ public sealed class PuppetKaiEffect : VideoEffectBase
     public const int PinCapacity = 256;
     public const int BoneCapacity = 256;
     public const int CutCapacity = 64;
+    public const int RegionCapacity = 32;
 
     KaiDeformMode mode = KaiDeformMode.Rigid;
     ImmutableList<KaiPin> pins = ImmutableList<KaiPin>.Empty;
     ImmutableList<KaiBone> bones = ImmutableList<KaiBone>.Empty;
     ImmutableList<KaiCut> cuts = ImmutableList<KaiCut>.Empty;
+    ImmutableList<KaiRegion> regions = ImmutableList<KaiRegion>.Empty;
 
     public override string Label
     {
@@ -33,6 +35,7 @@ public sealed class PuppetKaiEffect : VideoEffectBase
             var s = $"改パペット変形 - ピン: {Pins.Count}";
             if (Bones.Count > 0) s += $" ボーン: {Bones.Count}";
             if (Cuts.Count > 0) s += $" 切れ込み: {Cuts.Count}";
+            if (Regions.Count > 0) s += $" 領域: {Regions.Count}";
             return s;
         }
     }
@@ -58,7 +61,7 @@ public sealed class PuppetKaiEffect : VideoEffectBase
     public KaiArapPrecision RenderPrecision { get => renderPrecision; set => Set(ref renderPrecision, value); }
     KaiArapPrecision renderPrecision = KaiArapPrecision.P002;
 
-    [Display(GroupName = "改パペット変形", Description = "ピン・ボーン・切れ込み", Order = 10)]
+    [Display(GroupName = "改パペット変形", Description = "ピン・ボーン・切れ込み・重なりの領域", Order = 10)]
     [KaiEditor]
     public ImmutableList<KaiPin> Pins
     {
@@ -78,6 +81,13 @@ public sealed class PuppetKaiEffect : VideoEffectBase
         set { if (Set(ref cuts, value ?? ImmutableList<KaiCut>.Empty)) OnPropertyChanged(nameof(Label)); }
     }
 
+    /// <summary>重なりの領域（v1.1.0）。</summary>
+    public ImmutableList<KaiRegion> Regions
+    {
+        get => regions;
+        set { if (Set(ref regions, value ?? ImmutableList<KaiRegion>.Empty)) OnPropertyChanged(nameof(Label)); }
+    }
+
 
     public override IEnumerable<string> CreateExoVideoFilters(int keyFrameIndex, ExoOutputDescription exoOutputDescription) => Array.Empty<string>();
 
@@ -89,5 +99,6 @@ public sealed class PuppetKaiEffect : VideoEffectBase
         foreach (var p in Pins) yield return p;
         foreach (var b in Bones) yield return b;
         foreach (var c in Cuts) yield return c;
+        foreach (var r in Regions) yield return r;
     }
 }
